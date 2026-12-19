@@ -44,6 +44,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // 与正式实验版共存：debug 使用独立包名，避免覆盖安装冲突
+            applicationIdSuffix = ".debug"
+        }
         release {
             // 第一阶段实验版不开启 R8，避免反射较多的播放/音源模块被错误裁剪
             isMinifyEnabled = false

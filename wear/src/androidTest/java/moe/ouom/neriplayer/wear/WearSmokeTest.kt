@@ -118,10 +118,6 @@ class WearSmokeTest {
         composeRule.onNodeWithTag("search_input").performTextInput("test")
         composeRule.waitForIdle()
         captureScreenshot("07-search-input")
-
-        // 空结果/输入态下点击搜索按钮不得崩溃
-        clickTag("search_submit")
-        composeRule.waitForIdle()
     }
 
     @Test

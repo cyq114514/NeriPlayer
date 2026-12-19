@@ -179,9 +179,7 @@ private object WearPlayerListenTogether : PlayerListenTogetherAccess {
 
 private object WearPlayerPresentation : PlayerPresentationHost {
     override fun mainActivityIntent(context: Context): Intent =
-        Intent(context, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        }
+        Intent(context, MainActivity::class.java)
 
     override fun shouldEnterSafeMode(context: Context): Boolean = false
     override fun shouldProcessUsbAttachedAction(action: String?, handlingEnabled: Boolean): Boolean = false

@@ -7,8 +7,9 @@ import sys
 import time
 from pathlib import Path
 
-APP_PACKAGE = "moe.ouom.neriplayer.wear"
-TEST_PACKAGE = "moe.ouom.neriplayer.wear.test"
+# debug 构建带 .debug 包名后缀，与正式实验版可共存
+APP_PACKAGE = "moe.ouom.neriplayer.wear.debug"
+TEST_PACKAGE = "moe.ouom.neriplayer.wear.debug.test"
 RUNNER = "androidx.test.runner.AndroidJUnitRunner"
 SCREENSHOT_DIR = f"/sdcard/Android/data/{APP_PACKAGE}/files/wear-screenshots"
 
@@ -71,7 +72,10 @@ def main() -> int:
     wait_for_boot()
     adb("shell", "settings", "put", "global", "hide_error_dialogs", "1", capture=False, timeout=60)
     adb("shell", "settings", "put", "global", "stay_on_while_plugged_in", "7", capture=False, timeout=60)
+    adb("shell", "settings", "put", "global", "device_provisioned", "1", capture=False, timeout=60)
+    adb("shell", "settings", "put", "secure", "user_setup_complete", "1", capture=False, timeout=60)
     adb("shell", "svc", "power", "stayon", "true", capture=False, timeout=60)
+    adb("shell", "input", "keyevent", "224", capture=False, timeout=60)
     adb("shell", "wm", "dismiss-keyguard", capture=False, timeout=60)
     adb("shell", "input", "keyevent", "82", capture=False, timeout=60)
 
@@ -81,6 +85,20 @@ def main() -> int:
     if adb("install", "-r", "-g", "-t", str(test_apk), capture=False, timeout=300).returncode != 0:
         print("failed to install androidTest apk", file=sys.stderr)
         return 1
+
+    # 先直接用 adb 启动首页并截屏，作为 instrumentation 截图之外的兜底证据
+    try:
+        adb("shell", "am", "start", "-W", "-n", f"{APP_PACKAGE}/.MainActivity", capture=False, timeout=90)
+        time.sleep(4)
+        cap = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60)
+        if cap.returncode == 0 and cap.stdout.startswith(b"\x89PNG"):
+            shots = output_dir / "screenshots"
+            shots.mkdir(parents=True, exist_ok=True)
+            (shots / "adb-home.png").write_bytes(cap.stdout)
+            print("captured adb-home.png", flush=True)
+        adb("shell", "am", "force-stop", APP_PACKAGE, capture=False, timeout=60)
+    except Exception as error:  # 首页兜底截屏失败不影响主测试
+        print(f"adb home screenshot skipped: {error}", flush=True)
 
     adb("logcat", "-c", capture=False, timeout=60)
 

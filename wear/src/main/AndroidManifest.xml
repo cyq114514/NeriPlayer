@@ -1,11 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- 同时兼容标准 Wear OS 手表与运行普通 Android 系统的国产智能手表，因此不强制要求 watch 硬件 -->
-    <uses-feature
-        android:name="android.hardware.type.watch"
-        android:required="false" />
-
+    <!-- 不声明 android.hardware.type.watch：Wear 规范不允许 required="false"，
+         省略声明即表示不限定设备类型，可同时安装到 Wear OS 手表与普通 Android 智能手表 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -22,12 +20,19 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.NeriPlayerWear">
+        android:theme="@style/Theme.NeriPlayerWear"
+        tools:ignore="UnusedAttribute,DataExtractionRules">
+
+        <!-- 独立运行，无需手机端应用配合 -->
+        <meta-data
+            android:name="com.google.android.wearable.standalone"
+            android:value="true" />
 
         <activity
             android:name=".MainActivity"
             android:configChanges="uiMode|locale|layoutDirection|orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="true"
+            android:taskAffinity=""
             android:theme="@style/Theme.NeriPlayerWear">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
