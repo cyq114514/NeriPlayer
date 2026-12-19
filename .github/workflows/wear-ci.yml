@@ -1,0 +1,327 @@
+name: NeriPlayer Wear CI
+
+on:
+  push:
+    branches:
+      - experiment/wear-material3
+  pull_request:
+    paths:
+      - 'wear/**'
+      - '.github/workflows/wear-ci.yml'
+      - '.github/scripts/wear_avd_config.py'
+      - '.github/scripts/wear_emulator_smoke.py'
+      - 'gradle/libs.versions.toml'
+      - 'settings.gradle.kts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GRADLE_OPTS: -Dorg.gradle.caching=true
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Wear APKs, unit tests and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Prepare CI Gradle wrapper and repositories
+        run: |
+          chmod +x gradlew
+          install -Dm644 .github/scripts/maven-central-mirror.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/maven-central-mirror.init.gradle"
+
+      - name: Install Android NDK
+        uses: ./.github/actions/android-ndk
+
+      - name: Prepare release signing
+        env:
+          WEAR_KEYSTORE_BASE64: ${{ secrets.WEAR_KEYSTORE_BASE64 }}
+          WEAR_KEYSTORE_PASSWORD: ${{ secrets.WEAR_KEYSTORE_PASSWORD }}
+          WEAR_KEY_ALIAS: ${{ secrets.WEAR_KEY_ALIAS }}
+          WEAR_KEY_PASSWORD: ${{ secrets.WEAR_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${WEAR_KEYSTORE_BASE64:-}" ] && [ -n "${WEAR_KEYSTORE_PASSWORD:-}" ] && [ -n "${WEAR_KEY_ALIAS:-}" ] && [ -n "${WEAR_KEY_PASSWORD:-}" ]; then
+            printf '%s' "$WEAR_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/wear-release.jks"
+            echo "WEAR_SIGNED=true" >> "$GITHUB_ENV"
+            echo "ORG_GRADLE_PROJECT_WEAR_KEYSTORE_FILE=$RUNNER_TEMP/wear-release.jks" >> "$GITHUB_ENV"
+            echo "ORG_GRADLE_PROJECT_WEAR_KEYSTORE_PASSWORD=$WEAR_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "ORG_GRADLE_PROJECT_WEAR_KEY_ALIAS=$WEAR_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "ORG_GRADLE_PROJECT_WEAR_KEY_PASSWORD=$WEAR_KEY_PASSWORD" >> "$GITHUB_ENV"
+          else
+            echo "WEAR_SIGNED=false" >> "$GITHUB_ENV"
+            echo "::warning::WEAR_* signing secrets are not configured; the experimental release APK will be unsigned"
+          fi
+
+      - name: Build Wear Debug/Release APKs, unit tests and lint
+        run: |
+          set -euo pipefail
+          mkdir -p build/reports/wear-ci
+          RELEASE_ARGS=""
+          if [ "${WEAR_SIGNED:-false}" != "true" ]; then RELEASE_ARGS="-PallowUnsignedRelease=true"; fi
+          set -o pipefail
+          ./gradlew :wear:assembleDebug :wear:assembleRelease $RELEASE_ARGS \
+            :wear:assembleDebugAndroidTest :wear:testDebugUnitTest :wear:lintDebug \
+            --no-daemon --warning-mode all --stacktrace 2>&1 | tee build/reports/wear-ci/gradle-build.log
+
+      - name: Collect APK artifacts
+        if: always()
+        run: |
+          mkdir -p wear-artifacts/release
+          debug_apk=$(ls wear/build/outputs/apk/debug/*.apk 2>/dev/null | head -n1 || true)
+          if [ -n "$debug_apk" ]; then cp "$debug_apk" wear-artifacts/wear-debug.apk; fi
+          test_apk=$(ls wear/build/outputs/apk/androidTest/debug/*.apk 2>/dev/null | head -n1 || true)
+          if [ -n "$test_apk" ]; then cp "$test_apk" wear-artifacts/wear-debug-androidTest.apk; fi
+          cp wear/build/outputs/apk/release/*.apk wear-artifacts/release/ 2>/dev/null || true
+          ls -la wear-artifacts wear-artifacts/release || true
+          sha256sum wear-artifacts/*.apk wear-artifacts/release/*.apk 2>/dev/null | tee wear-artifacts/SHA256SUMS.txt || true
+
+      - name: Verify release APK signature
+        if: always()
+        run: |
+          mkdir -p build/reports/wear-ci
+          apk="$(ls wear-artifacts/release/*.apk 2>/dev/null | head -n1 || true)"
+          if [ -n "$apk" ]; then
+            apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n1 || true)
+            if [ -n "$apksigner" ]; then
+              "$apksigner" verify --verbose --print-certs "$apk" 2>&1 | tee build/reports/wear-ci/apk-signature.txt || true
+            fi
+            echo "release apk: $apk ($(stat -c%s "$apk") bytes)" | tee -a build/reports/wear-ci/apk-signature.txt
+          else
+            echo "release apk was not produced" | tee build/reports/wear-ci/apk-signature.txt
+          fi
+
+      - name: Upload Wear APK artifacts
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: wear-apks
+          path: wear-artifacts/**
+          if-no-files-found: warn
+
+      - name: Upload build logs and reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: wear-build-reports
+          path: |
+            build/reports/wear-ci/**
+            wear/build/reports/**
+            wear/build/test-results/**
+          if-no-files-found: warn
+
+  emulator-smoke:
+    name: Emulator smoke (${{ matrix.lane }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: wear-square-240
+            api_level: 34
+            target: android-wear
+            arch: x86_64
+            profile: wearos_square
+          - lane: wear-round-320
+            api_level: 34
+            target: android-wear
+            arch: x86_64
+            profile: wearos_small_round
+          - lane: wear-round-400
+            api_level: 34
+            target: android-wear
+            arch: x86_64
+            profile: wearos_small_round
+          - lane: wear-round-454
+            api_level: 34
+            target: android-wear
+            arch: x86_64
+            profile: wearos_large_round
+          - lane: android9-small
+            api_level: 28
+            target: default
+            arch: x86_64
+            profile: pixel_2
+          - lane: android14-square
+            api_level: 34
+            target: default
+            arch: x86_64
+            profile: pixel_2
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Download Wear APK artifacts
+        uses: actions/download-artifact@v5
+        with:
+          name: wear-apks
+          path: wear-artifacts
+
+      - name: Enable KVM
+        run: |
+          sudo sh -c 'echo "KERNEL==\"kvm\", GROUP=\"kvm\", MODE=\"0666\", OPTIONS+=\"static_node=kvm\"" > /etc/udev/rules.d/99-kvm4all.rules'
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Verify Android emulator SDK payload
+        shell: bash
+        run: |
+          echo "ANDROID_SDK_ROOT=${ANDROID_HOME:?ANDROID_HOME must select an Android SDK}" >> "$GITHUB_ENV"
+          python3 -B .github/scripts/prepare_android_emulator.py
+
+      - name: Run smoke tests on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_SERIAL: emulator-5554
+        with:
+          api-level: ${{ matrix.api_level }}
+          target: ${{ matrix.target }}
+          arch: ${{ matrix.arch }}
+          profile: ${{ matrix.profile }}
+          avd-name: wear
+          disable-animations: true
+          emulator-boot-timeout: 900
+          pre-emulator-launch-script: python3 -B .github/scripts/wear_avd_config.py --lane ${{ matrix.lane }} --avd-name wear
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: >-
+            python3 -B .github/scripts/wear_emulator_smoke.py
+            --lane ${{ matrix.lane }}
+            --apk-dir wear-artifacts
+            --output-dir build/reports/wear-emulator/${{ matrix.lane }}
+            --test-class moe.ouom.neriplayer.wear.WearSmokeTest
+
+      - name: Upload emulator screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: wear-emulator-${{ matrix.lane }}
+          path: build/reports/wear-emulator/${{ matrix.lane }}/**
+          if-no-files-found: warn
+
+  real-playback-smoke:
+    name: Real playback smoke (non-gating)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Download Wear APK artifacts
+        uses: actions/download-artifact@v5
+        with:
+          name: wear-apks
+          path: wear-artifacts
+
+      - name: Enable KVM
+        run: |
+          sudo sh -c 'echo "KERNEL==\"kvm\", GROUP=\"kvm\", MODE=\"0666\", OPTIONS+=\"static_node=kvm\"" > /etc/udev/rules.d/99-kvm4all.rules'
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Verify Android emulator SDK payload
+        shell: bash
+        run: |
+          echo "ANDROID_SDK_ROOT=${ANDROID_HOME:?ANDROID_HOME must select an Android SDK}" >> "$GITHUB_ENV"
+          python3 -B .github/scripts/prepare_android_emulator.py
+
+      - name: Run real playback smoke on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_SERIAL: emulator-5554
+        with:
+          api-level: 34
+          target: android-wear
+          arch: x86_64
+          profile: wearos_small_round
+          avd-name: wear
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: >-
+            python3 -B .github/scripts/wear_emulator_smoke.py
+            --lane real-playback
+            --apk-dir wear-artifacts
+            --output-dir build/reports/wear-emulator/real-playback
+            --test-class moe.ouom.neriplayer.wear.WearRealPlaybackTest
+
+      - name: Upload real playback evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: wear-emulator-real-playback
+          path: build/reports/wear-emulator/real-playback/**
+          if-no-files-found: warn
+
+  phone-regression:
+    name: Phone app regression build
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Prepare CI Gradle wrapper and repositories
+        run: |
+          chmod +x gradlew
+          install -Dm644 .github/scripts/maven-central-mirror.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/maven-central-mirror.init.gradle"
+
+      - name: Install Android NDK
+        uses: ./.github/actions/android-ndk
+
+      - name: Assemble phone app debug (regression evidence)
+        run: |
+          set -euo pipefail
+          mkdir -p build/reports/wear-ci
+          set -o pipefail
+          ./gradlew :app:assembleDebug --no-daemon -Pkotlin.compiler.execution.strategy=in-process \
+            --warning-mode all --stacktrace 2>&1 | tee build/reports/wear-ci/phone-gradle-build.log
+
+      - name: Upload phone regression artifacts
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: phone-regression-evidence
+          path: |
+            build/reports/wear-ci/phone-gradle-build.log
+            app/build/outputs/apk/debug/*.apk
+          if-no-files-found: warn

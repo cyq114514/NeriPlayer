@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- 与手机端一致：部分音源 CDN 仍返回 http 直链，允许明文流量以保证播放可用 -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

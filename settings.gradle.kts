@@ -23,6 +23,8 @@ dependencyResolutionManagement {
 
 rootProject.name = "NeriPlayer"
 include(":app")
+// 实验性原生手表客户端：独立应用模块，不依赖 :app，避免改动手机端
+include(":wear")
 fun includeOwnedLibrary(path: String) {
     include(path)
     project(path).projectDir = file("modules/${path.drop(1).replace(':', '/')}")
