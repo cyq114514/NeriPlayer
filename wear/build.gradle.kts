@@ -49,12 +49,16 @@ android {
             applicationIdSuffix = ".debug"
         }
         release {
-            // 第一阶段实验版不开启 R8，避免反射较多的播放/音源模块被错误裁剪
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // 与手机端一致：R8 收缩 + 复用上游 keep 规则，避免把整包 Playback/Executorch 接口带进手表
+            isMinifyEnabled = true
+            isShrinkResources = true
             if (wearSigningReady) {
                 signingConfig = signingConfigs.getByName("release")
             }
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                rootProject.file("app/proguard-rules.pro")
+            )
         }
     }
 
@@ -65,6 +69,23 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+    }
+
+    packaging {
+        jniLibs {
+            // 与手机端一致：人声分离推理运行库不随包分发，需要时再下载
+            excludes += setOf("**/libexecutorch.so", "**/libfbjni.so", "**/libc++_shared.so")
+        }
+        resources {
+            excludes += setOf(
+                "META-INF/*.version",
+                "META-INF/**/LICENSE*",
+                "META-INF/**/NOTICE*",
+                "google/protobuf/*.proto",
+                "org/mozilla/javascript/resources/Messages_*.properties",
+                "DebugProbesKt.bin"
+            )
+        }
     }
 }
 
@@ -134,7 +155,6 @@ dependencies {
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.test.runner)
-    androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
     androidTestImplementation(libs.kotlinx.coroutines.test)

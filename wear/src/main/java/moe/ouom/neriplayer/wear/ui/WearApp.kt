@@ -24,7 +24,9 @@ import androidx.wear.compose.material3.Text
 import androidx.wear.compose.navigation.SwipeDismissableNavHost
 import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import moe.ouom.neriplayer.common.logging.NPLogger
 import moe.ouom.neriplayer.core.player.PlayerManager
@@ -68,14 +70,14 @@ fun WearApp() {
                 initError = e.message?.takeIf { it.isNotBlank() } ?: "播放器初始化失败"
             }
 
-            launch {
+            launch(Dispatchers.Main.immediate) {
                 PlayerManager.playbackCommandFlow.collect { command ->
                     if (command.source == PlaybackCommandSource.LOCAL) {
                         WearPlayback.syncServiceForLocalCommand(context, command.type)
                     }
                 }
             }
-            launch {
+            launch(Dispatchers.Main.immediate) {
                 PlayerManager.playerEventFlow.collect { event ->
                     notice = when (event) {
                         is PlayerEvent.ShowError -> event.message

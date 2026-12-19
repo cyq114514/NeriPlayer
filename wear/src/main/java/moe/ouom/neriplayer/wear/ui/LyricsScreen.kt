@@ -34,8 +34,6 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.common.logging.NPLogger
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.data.model.lyrics.LyricEntry
@@ -64,7 +62,7 @@ fun LyricsScreen() {
         errorMessage = null
         lyrics = emptyList()
         try {
-            lyrics = withContext(Dispatchers.IO) { PlayerManager.getLyrics(song) }
+            lyrics = PlayerManager.getLyrics(song)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {

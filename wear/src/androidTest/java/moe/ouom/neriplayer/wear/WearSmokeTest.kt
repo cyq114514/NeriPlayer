@@ -1,18 +1,23 @@
 package moe.ouom.neriplayer.wear
 
 import android.graphics.Bitmap
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
-import androidx.test.espresso.Espresso
+import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import moe.ouom.neriplayer.core.player.PlayerManager
 import java.io.File
 import java.io.FileOutputStream
 import org.junit.Rule
@@ -34,31 +39,59 @@ class WearSmokeTest {
         }.getOrDefault(false)
     }
 
-    private fun waitForTag(tag: String, timeoutMs: Long = 20_000L) {
-        composeRule.waitUntil(timeoutMs) { exists(tag) }
+    private fun settle(ms: Long = 500L) {
+        composeRule.waitForIdle()
+        Thread.sleep(ms)
         composeRule.waitForIdle()
     }
 
-    private fun scrollUntilExists(tag: String) {
-        repeat(8) {
-            if (exists(tag)) return
+    private fun waitForPlayerInitialized(timeoutMs: Long = 30_000L) {
+        composeRule.waitUntil(timeoutMs) { PlayerManager.isPlayerInitialized() }
+    }
+
+    private fun waitForTag(tag: String, timeoutMs: Long = 20_000L) {
+        composeRule.waitUntil(timeoutMs) { exists(tag) }
+        settle(300L)
+    }
+
+    /** 优先通过列表语义直接滚动到目标节点，失败时改用小幅慢速拖拽，避免快速滑动跳过短列表中的条目。 */
+    private fun ensureVisible(tag: String): Boolean {
+        if (exists(tag)) return true
+        runCatching {
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag(tag))
+        }
+        settle(200L)
+        if (exists(tag)) return true
+        repeat(12) {
+            if (exists(tag)) return true
             runCatching {
-                composeRule.onRoot().performTouchInput { swipeUp() }
+                composeRule.onRoot().performTouchInput {
+                    val delta = height * 0.18f
+                    swipe(
+                        start = Offset(center.x, center.y + delta),
+                        end = Offset(center.x, center.y - delta),
+                        durationMillis = 700L
+                    )
+                }
             }
             composeRule.waitForIdle()
         }
+        return exists(tag)
     }
 
     private fun clickTag(tag: String) {
-        if (!exists(tag)) scrollUntilExists(tag)
-        composeRule.waitUntil(10_000L) { exists(tag) }
+        if (!ensureVisible(tag)) {
+            throw AssertionError("找不到可点击节点: $tag")
+        }
         composeRule.onNodeWithTag(tag).performClick()
-        composeRule.waitForIdle()
+        settle(200L)
     }
 
     private fun pressBack() {
-        Espresso.pressBack()
-        composeRule.waitForIdle()
+        composeRule.activityRule.scenario.onActivity { activity ->
+            activity.onBackPressedDispatcher.onBackPressed()
+        }
+        settle(200L)
     }
 
     private fun captureScreenshot(name: String) {
@@ -76,61 +109,76 @@ class WearSmokeTest {
     @Test
     fun homeAndSettingsFlow() {
         waitForTag("wear_home")
+        waitForPlayerInitialized()
+        settle(700L)
         composeRule.onNodeWithTag("wear_home").assertIsDisplayed()
         captureScreenshot("01-home")
 
         clickTag("home_settings")
         waitForTag("wear_settings")
         composeRule.onNodeWithTag("wear_settings").assertIsDisplayed()
+        settle(500L)
         captureScreenshot("02-settings")
 
         clickTag("settings_quality")
         waitForTag("wear_quality")
+        settle(500L)
         captureScreenshot("03-quality")
         pressBack()
         waitForTag("wear_settings")
 
         clickTag("settings_about")
         waitForTag("wear_about")
+        settle(500L)
         captureScreenshot("04-about")
         pressBack()
         waitForTag("wear_settings")
 
         clickTag("settings_license")
         waitForTag("wear_license")
+        settle(500L)
         captureScreenshot("05-license")
     }
 
     @Test
     fun searchFlowWithoutNetwork() {
         waitForTag("wear_home")
+        waitForPlayerInitialized()
+        settle(600L)
         clickTag("home_search")
         waitForTag("wear_search")
         composeRule.onNodeWithTag("wear_search").assertIsDisplayed()
+        settle(500L)
         captureScreenshot("06-search")
 
-        // 切换音源：B站 -> 网易云 -> B站
+        // 切换音源：B站 -> 网易云 -> B站，只验证状态切换不崩溃，不触发真实搜索
         clickTag("search_source")
         clickTag("search_source")
-        composeRule.waitForIdle()
+        settle(200L)
 
-        if (!exists("search_input")) scrollUntilExists("search_input")
+        if (!ensureVisible("search_input")) {
+            throw AssertionError("找不到搜索输入框")
+        }
         composeRule.onNodeWithTag("search_input").performTextInput("test")
-        composeRule.waitForIdle()
+        settle(400L)
         captureScreenshot("07-search-input")
     }
 
     @Test
     fun playerQueueAndLyricsScreensOpen() {
         waitForTag("wear_home")
+        waitForPlayerInitialized()
+        settle(600L)
         clickTag("home_playing")
         waitForTag("wear_player")
         composeRule.onNodeWithTag("wear_player").assertIsDisplayed()
+        settle(500L)
         captureScreenshot("08-player")
 
         clickTag("player_queue")
         waitForTag("wear_queue")
         composeRule.onNodeWithTag("wear_queue").assertIsDisplayed()
+        settle(500L)
         captureScreenshot("09-queue")
         pressBack()
         waitForTag("wear_player")
@@ -138,15 +186,19 @@ class WearSmokeTest {
         clickTag("player_lyrics")
         waitForTag("wear_lyrics")
         composeRule.onNodeWithTag("wear_lyrics").assertIsDisplayed()
+        settle(500L)
         captureScreenshot("10-lyrics")
     }
 
     @Test
     fun playlistsScreenOpens() {
         waitForTag("wear_home")
+        waitForPlayerInitialized()
+        settle(600L)
         clickTag("home_playlists")
         waitForTag("wear_playlists")
         composeRule.onNodeWithTag("wear_playlists").assertIsDisplayed()
+        settle(500L)
         captureScreenshot("11-playlists")
     }
 }

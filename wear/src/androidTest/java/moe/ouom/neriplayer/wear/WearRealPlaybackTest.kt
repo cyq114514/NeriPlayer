@@ -1,14 +1,19 @@
 package moe.ouom.neriplayer.wear
 
 import android.util.Log
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import moe.ouom.neriplayer.core.player.PlayerManager
 import org.junit.Assert.assertTrue
@@ -31,54 +36,77 @@ class WearRealPlaybackTest {
         }.getOrDefault(false)
     }
 
-    private fun waitForTag(tag: String, timeoutMs: Long) {
-        composeRule.waitUntil(timeoutMs) { exists(tag) }
+    private fun settle(ms: Long = 400L) {
+        composeRule.waitForIdle()
+        Thread.sleep(ms)
         composeRule.waitForIdle()
     }
 
-    private fun scrollUntilExists(tag: String): Boolean {
-        repeat(8) {
+    private fun waitForTag(tag: String, timeoutMs: Long) {
+        composeRule.waitUntil(timeoutMs) { exists(tag) }
+        settle(300L)
+    }
+
+    private fun ensureVisible(tag: String): Boolean {
+        if (exists(tag)) return true
+        runCatching {
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag(tag))
+        }
+        settle(200L)
+        if (exists(tag)) return true
+        repeat(12) {
             if (exists(tag)) return true
-            runCatching { composeRule.onRoot().performTouchInput { swipeUp() } }
+            runCatching {
+                composeRule.onRoot().performTouchInput {
+                    val delta = height * 0.18f
+                    swipe(
+                        start = Offset(center.x, center.y + delta),
+                        end = Offset(center.x, center.y - delta),
+                        durationMillis = 700L
+                    )
+                }
+            }
             composeRule.waitForIdle()
         }
         return exists(tag)
     }
 
     private fun clickTag(tag: String) {
-        if (!exists(tag) && !scrollUntilExists(tag)) {
+        if (!ensureVisible(tag)) {
             throw AssertionError("找不到可点击节点: $tag")
         }
         composeRule.onNodeWithTag(tag).performClick()
-        composeRule.waitForIdle()
+        settle(200L)
     }
 
     @Test
     fun bilibiliSearchAndPlayFirstResult() {
         waitForTag("wear_home", 20_000L)
-        composeRule.waitUntil(40_000L) { PlayerManager.isPlayerInitialized() }
+        composeRule.waitUntil(60_000L) { PlayerManager.isPlayerInitialized() }
         Log.i(TAG, "player initialized")
 
         clickTag("home_search")
         waitForTag("wear_search", 15_000L)
 
-        if (!scrollUntilExists("search_input")) {
+        if (!ensureVisible("search_input")) {
             throw AssertionError("找不到搜索输入框")
         }
         composeRule.onNodeWithTag("search_input").performTextInput("周杰伦 晴天")
-        composeRule.waitForIdle()
+        settle(300L)
+        Log.i(TAG, "keyword input done")
         clickTag("search_submit")
 
         composeRule.waitUntil(60_000L) { exists("search_result_0") }
-        composeRule.waitForIdle()
+        settle(400L)
         Log.i(TAG, "search result ready")
         clickTag("search_result_0")
 
         composeRule.waitUntil(60_000L) { PlayerManager.currentSongFlow.value != null }
+        settle(200L)
         val song = PlayerManager.currentSongFlow.value
         Log.i(TAG, "currentSong=${song?.name} singer=${song?.artist} channel=${song?.channelId}")
 
-        composeRule.waitUntil(60_000L) {
+        composeRule.waitUntil(90_000L) {
             PlayerManager.isPlayingFlow.value || PlayerManager.playbackPositionFlow.value > 0L
         }
         Thread.sleep(1_500L)

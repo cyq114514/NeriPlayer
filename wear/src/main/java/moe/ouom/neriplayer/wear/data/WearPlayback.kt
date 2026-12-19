@@ -37,7 +37,11 @@ object WearPlayback {
                 .getOrElse { RestoredPlayerStatePreload.NeedsFallback }
             prefs to state
         }
-        PlayerManager.initializePreloadedRestoration(app, preferences, preloaded)
+        // ExoPlayer 强制要求在创建它的主线程上访问；显式切回主线程，避免调用方协程上下文不是 Main 时初始化失败
+        withContext(Dispatchers.Main.immediate) {
+            PlayerManager.initializePreloadedRestoration(app, preferences, preloaded)
+        }
+        check(PlayerManager.isPlayerInitialized()) { "播放器初始化未完成" }
         NPLogger.i(TAG, "Player initialized: hasItems=${PlayerManager.hasItems()}")
     }
 

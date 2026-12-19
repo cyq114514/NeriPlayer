@@ -74,6 +74,9 @@ def main() -> int:
     adb("shell", "settings", "put", "global", "stay_on_while_plugged_in", "7", capture=False, timeout=60)
     adb("shell", "settings", "put", "global", "device_provisioned", "1", capture=False, timeout=60)
     adb("shell", "settings", "put", "secure", "user_setup_complete", "1", capture=False, timeout=60)
+    adb("shell", "dumpsys", "battery", "set", "ac", "1", capture=False, timeout=60)
+    adb("shell", "dumpsys", "battery", "set", "status", "2", capture=False, timeout=60)
+    adb("shell", "dumpsys", "battery", "set", "level", "100", capture=False, timeout=60)
     adb("shell", "svc", "power", "stayon", "true", capture=False, timeout=60)
     adb("shell", "input", "keyevent", "224", capture=False, timeout=60)
     adb("shell", "wm", "dismiss-keyguard", capture=False, timeout=60)
@@ -87,15 +90,25 @@ def main() -> int:
         return 1
 
     # 先直接用 adb 启动首页并截屏，作为 instrumentation 截图之外的兜底证据
+    # 注意：debug 包名带 .debug 后缀，但 Activity 类名仍属于 namespace 包，必须写全限定类名
     try:
-        adb("shell", "am", "start", "-W", "-n", f"{APP_PACKAGE}/.MainActivity", capture=False, timeout=90)
-        time.sleep(4)
+        adb(
+            "shell", "am", "start", "-W", "-n",
+            f"{APP_PACKAGE}/moe.ouom.neriplayer.wear.MainActivity",
+            capture=False, timeout=90,
+        )
+        time.sleep(5)
         cap = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60)
         if cap.returncode == 0 and cap.stdout.startswith(b"\x89PNG"):
             shots = output_dir / "screenshots"
             shots.mkdir(parents=True, exist_ok=True)
             (shots / "adb-home.png").write_bytes(cap.stdout)
             print("captured adb-home.png", flush=True)
+        focus = subprocess.run(
+            ["adb", "shell", "dumpsys", "window", "windows"],
+            text=True, capture_output=True, timeout=60,
+        )
+        (output_dir / "focus-before-test.txt").write_text(focus.stdout, encoding="utf-8")
         adb("shell", "am", "force-stop", APP_PACKAGE, capture=False, timeout=60)
     except Exception as error:  # 首页兜底截屏失败不影响主测试
         print(f"adb home screenshot skipped: {error}", flush=True)
@@ -125,6 +138,11 @@ def main() -> int:
         text=True, capture_output=True, timeout=120,
     )
     (output_dir / "services.txt").write_text(services.stdout, encoding="utf-8")
+    focus_after = subprocess.run(
+        ["adb", "shell", "dumpsys", "window", "windows"],
+        text=True, capture_output=True, timeout=120,
+    )
+    (output_dir / "focus-after-test.txt").write_text(focus_after.stdout, encoding="utf-8")
     crash = subprocess.run(
         ["adb", "logcat", "-d", "-v", "threadtime", "*:E"],
         text=True, capture_output=True, timeout=120,

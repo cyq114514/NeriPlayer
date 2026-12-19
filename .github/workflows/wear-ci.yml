@@ -10,6 +10,7 @@ on:
       - '.github/workflows/wear-ci.yml'
       - '.github/scripts/wear_avd_config.py'
       - '.github/scripts/wear_emulator_smoke.py'
+      - '.github/scripts/wear_release_smoke.py'
       - 'gradle/libs.versions.toml'
       - 'settings.gradle.kts'
   workflow_dispatch:
@@ -278,6 +279,61 @@ jobs:
         with:
           name: wear-emulator-real-playback
           path: build/reports/wear-emulator/real-playback/**
+          if-no-files-found: warn
+
+  release-launch-smoke:
+    name: Release APK cold launch smoke
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Download Wear APK artifacts
+        uses: actions/download-artifact@v5
+        with:
+          name: wear-apks
+          path: wear-artifacts
+
+      - name: Enable KVM
+        run: |
+          sudo sh -c 'echo "KERNEL==\"kvm\", GROUP=\"kvm\", MODE=\"0666\", OPTIONS+=\"static_node=kvm\"" > /etc/udev/rules.d/99-kvm4all.rules'
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Verify Android emulator SDK payload
+        shell: bash
+        run: |
+          echo "ANDROID_SDK_ROOT=${ANDROID_HOME:?ANDROID_HOME must select an Android SDK}" >> "$GITHUB_ENV"
+          python3 -B .github/scripts/prepare_android_emulator.py
+
+      - name: Run release APK on Wear emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_SERIAL: emulator-5554
+        with:
+          api-level: 34
+          target: android-wear
+          arch: x86_64
+          profile: wearos_small_round
+          avd-name: wear
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: >-
+            python3 -B .github/scripts/wear_release_smoke.py
+            --apk wear-artifacts/release/wear-release.apk
+            --output-dir build/reports/wear-emulator/release
+
+      - name: Upload release launch evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: wear-emulator-release
+          path: build/reports/wear-emulator/release/**
           if-no-files-found: warn
 
   phone-regression:
