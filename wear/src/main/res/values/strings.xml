@@ -1,4 +1,5 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">NeriPlayer Wear</string>
+    <string name="wear_tile_label">NeriPlayer</string>
+    <string name="wear_tile_description">Quick playback and music search</string>
 </resources>

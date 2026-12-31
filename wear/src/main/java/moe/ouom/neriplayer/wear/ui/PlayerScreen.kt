@@ -1,8 +1,9 @@
 package moe.ouom.neriplayer.wear.ui
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,6 +44,7 @@ import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.wear.R
+import moe.ouom.neriplayer.wear.data.WearFavorites
 import moe.ouom.neriplayer.wear.data.WearPlayback
 import moe.ouom.neriplayer.wear.data.formatDurationMs
 
@@ -50,7 +52,8 @@ import moe.ouom.neriplayer.wear.data.formatDurationMs
 fun PlayerScreen(
     onOpenLyrics: () -> Unit,
     onOpenQueue: () -> Unit,
-    onOpenSearch: () -> Unit
+    onOpenSearch: () -> Unit,
+    onOpenVolume: () -> Unit
 ) {
     val context = LocalContext.current
     val scrollState = rememberTransformingLazyColumnState()
@@ -59,6 +62,10 @@ fun PlayerScreen(
     val positionMs by PlayerManager.playbackPositionFlow.collectAsStateWithLifecycle()
     val playbackDurationMs by PlayerManager.playbackDurationFlow.collectAsStateWithLifecycle()
     val queue by PlayerManager.currentQueueFlow.collectAsStateWithLifecycle()
+    val playlists by PlayerManager.playlistsFlow.collectAsStateWithLifecycle()
+    val isFavorited = remember(playlists, currentSong) {
+        WearFavorites.isSongFavorited(playlists, currentSong, context)
+    }
 
     AppScaffold {
         ScreenScaffold(
@@ -210,12 +217,52 @@ fun PlayerScreen(
                             }
                         }
                     }
+                    item(key = "secondary_actions") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            CompactButton(
+                                onClick = { WearFavorites.toggleCurrentSong() },
+                                icon = {
+                                    Icon(
+                                        painter = painterResource(
+                                            if (isFavorited) R.drawable.ic_wear_favorite else R.drawable.ic_wear_favorite_border
+                                        ),
+                                        contentDescription = if (isFavorited) "取消喜欢" else "喜欢",
+                                        tint = if (isFavorited) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        }
+                                    )
+                                },
+                                label = { Text(if (isFavorited) "已喜欢" else "喜欢") },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("player_favorite")
+                            )
+                            CompactButton(
+                                onClick = onOpenVolume,
+                                icon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_wear_volume),
+                                        contentDescription = "音量"
+                                    )
+                                },
+                                label = { Text("音量") },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("player_volume")
+                            )
+                        }
+                    }
                     item(key = "shortcuts") {
                         PlayerShortcutRow(
                             queueSize = queue.size,
                             onOpenLyrics = onOpenLyrics,
                             onOpenQueue = onOpenQueue,
-                            modifier = Modifier.padding(top = 4.dp)
+                            modifier = Modifier.padding(top = 2.dp)
                         )
                     }
                 }
@@ -269,6 +316,10 @@ private fun PlayerShortcutRow(
     }
 }
 
+/**
+ * 防右滑返回冲突的进度条：在进度条热区内主动消费横向指针事件，
+ * 同时支持点击定位与拖动预览后松手跳转，避免向右拖动触发 SwipeDismissableNavHost 返回。
+ */
 @Composable
 private fun SeekBar(
     positionMs: Long,
@@ -288,37 +339,26 @@ private fun SeekBar(
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(28.dp)
+            .height(30.dp)
             .testTag("player_progress")
             .pointerInput(durationMs) {
-                detectTapGestures { offset ->
-                    if (durationMs > 0L && size.width > 0) {
-                        val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                        onSeek((durationMs * fraction).toLong())
+                if (durationMs <= 0L) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (size.width <= 0) return@awaitEachGesture
+                    down.consume()
+                    var latestFraction = (down.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                    dragFraction = latestFraction
+                    val completed = drag(down.id) { change ->
+                        change.consume()
+                        latestFraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        dragFraction = latestFraction
                     }
+                    if (completed) {
+                        onSeek((durationMs * latestFraction).toLong())
+                    }
+                    dragFraction = null
                 }
-            }
-            .pointerInput(durationMs) {
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        if (durationMs > 0L && size.width > 0) {
-                            dragFraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                        }
-                    },
-                    onHorizontalDrag = { change, _ ->
-                        if (durationMs > 0L && size.width > 0) {
-                            dragFraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                        }
-                    },
-                    onDragEnd = {
-                        val fraction = dragFraction
-                        if (fraction != null && durationMs > 0L) {
-                            onSeek((durationMs * fraction).toLong())
-                        }
-                        dragFraction = null
-                    },
-                    onDragCancel = { dragFraction = null }
-                )
             }
     ) {
         val centerY = this.size.height / 2f

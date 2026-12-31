@@ -1,4 +1,5 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">NeriPlayer 手表版</string>
+    <string name="wear_tile_label">NeriPlayer 播放</string>
+    <string name="wear_tile_description">快捷控制播放与搜索音乐</string>
 </resources>

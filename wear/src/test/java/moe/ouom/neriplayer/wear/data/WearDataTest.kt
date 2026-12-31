@@ -143,3 +143,125 @@ class WearQualityOptionsTest {
         assertEquals("列表循环", repeatModeLabel(2))
     }
 }
+
+class WearSearchHistoryLogicTest {
+    @Test
+    fun addsDeduplicatesAndRespectsLimit() {
+        var list = emptyList<String>()
+        list = WearSearchHistoryLogic.addKeyword(list, "  周杰伦  ", limit = 3)
+        list = WearSearchHistoryLogic.addKeyword(list, "Clannad", limit = 3)
+        list = WearSearchHistoryLogic.addKeyword(list, "YOASOBI", limit = 3)
+        list = WearSearchHistoryLogic.addKeyword(list, "clannad", limit = 3)
+        assertEquals(listOf("clannad", "YOASOBI", "周杰伦"), list)
+
+        list = WearSearchHistoryLogic.addKeyword(list, "米津玄师", limit = 3)
+        assertEquals(listOf("米津玄师", "clannad", "YOASOBI"), list)
+    }
+
+    @Test
+    fun ignoresBlankAndRoundTripsJson() {
+        val initial = listOf("晴天", "团子大家族")
+        assertEquals(initial, WearSearchHistoryLogic.addKeyword(initial, "   "))
+        val encoded = WearSearchHistoryLogic.encode(initial)
+        assertEquals(initial, WearSearchHistoryLogic.decode(encoded))
+        assertEquals(listOf("团子大家族"), WearSearchHistoryLogic.removeKeyword(initial, "晴天"))
+        assertEquals(emptyList<String>(), WearSearchHistoryLogic.decode("not-json"))
+    }
+}
+
+class WearCloudPlaylistsTest {
+    @Test
+    fun parsesNeteaseUserPlaylistsAndDetail() {
+        val listRaw = """
+            {
+              "code": 200,
+              "playlist": [
+                {"id": 1001, "name": "夜间听歌", "trackCount": 42, "coverImgUrl": ""},
+                {"id": 0, "name": "无效歌单", "trackCount": 1}
+              ]
+            }
+        """.trimIndent()
+
+        val summaries = parseWearNeteaseUserPlaylists(listRaw)
+        assertEquals(1, summaries.size)
+        assertEquals(1001L, summaries[0].id)
+        assertEquals("夜间听歌", summaries[0].name)
+        assertEquals(42, summaries[0].trackCount)
+        assertNull(summaries[0].coverUrl)
+        assertEquals(WearCloudPlatform.NETEASE, summaries[0].platform)
+
+        val detailRaw = """
+            {
+              "code": 200,
+              "playlist": {
+                "id": 1001,
+                "name": "夜间听歌",
+                "tracks": [
+                  {
+                    "id": 186016,
+                    "name": "晴天",
+                    "ar": [{"id": 6452, "name": "周杰伦"}],
+                    "al": {"id": 18905, "name": "叶惠美", "picUrl": ""},
+                    "dt": 269000
+                  }
+                ],
+                "trackIds": [{"id": 186016}, {"id": 186017}]
+              }
+            }
+        """.trimIndent()
+
+        val parsed = parseWearNeteasePlaylistDetail(detailRaw)
+        assertEquals("夜间听歌", parsed.name)
+        assertEquals(listOf(186016L, 186017L), parsed.trackIds)
+        assertEquals(1, parsed.tracks.size)
+        assertEquals("晴天", parsed.tracks[0].name)
+        assertEquals("周杰伦", parsed.tracks[0].artist)
+        assertEquals("Netease叶惠美", parsed.tracks[0].album)
+        assertNull(parsed.tracks[0].coverUrl)
+    }
+
+    @Test
+    fun mapsBiliFavFolderAndFiltersInvalidItems() {
+        val folder = moe.ouom.neriplayer.data.model.bilibili.collection.FavFolder(
+            mediaId = 999L,
+            fid = 12L,
+            mid = 345L,
+            title = "动画 OST",
+            coverUrl = "",
+            intro = "",
+            count = 15,
+            likeCount = null,
+            playCount = null,
+            collectCount = null
+        )
+        val summary = folder.toWearCloudPlaylistSummary()
+        assertEquals(999L, summary?.id)
+        assertEquals("动画 OST", summary?.name)
+        assertEquals(15, summary?.trackCount)
+        assertNull(summary?.coverUrl)
+
+        val valid = moe.ouom.neriplayer.data.model.bilibili.collection.FavResourceItem(
+            type = 2,
+            id = 777L,
+            bvid = "BV1AB411c7mD",
+            title = "だんご大家族",
+            coverUrl = "",
+            intro = "",
+            durationSec = 272,
+            upperMid = 1L,
+            upperName = "Key",
+            play = null,
+            danmaku = null,
+            favTime = null
+        )
+        val invalid = valid.copy(title = "已失效视频")
+
+        val song = valid.toWearSongItemOrNull()
+        assertEquals(777L, song?.id)
+        assertEquals("だんご大家族", song?.name)
+        assertEquals(272_000L, song?.durationMs)
+        assertEquals("bilibili", song?.channelId)
+        assertTrue(song?.album?.contains("BV1AB411c7mD") == true)
+        assertNull(invalid.toWearSongItemOrNull())
+    }
+}

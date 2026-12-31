@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 import moe.ouom.neriplayer.common.logging.NPLogger
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.wear.data.WEAR_QUALITY_OPTIONS
+import moe.ouom.neriplayer.wear.data.WearAccountStore
 import moe.ouom.neriplayer.wear.data.WearPlayback
 import moe.ouom.neriplayer.wear.data.qualityLabelForKey
 import moe.ouom.neriplayer.wear.data.repeatModeLabel
@@ -39,6 +40,7 @@ import moe.ouom.neriplayer.wear.wiring.WearContainer
 
 @Composable
 fun SettingsScreen(
+    onOpenAccounts: () -> Unit,
     onOpenQuality: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenLicense: () -> Unit
@@ -47,9 +49,11 @@ fun SettingsScreen(
     val scrollState = rememberTransformingLazyColumnState()
     val shuffleEnabled by PlayerManager.shuffleModeFlow.collectAsStateWithLifecycle()
     val repeatMode by PlayerManager.repeatModeFlow.collectAsStateWithLifecycle()
+    val accountState by WearAccountStore.accountState.collectAsStateWithLifecycle()
     var qualityLabel by remember { mutableStateOf(qualityLabelForKey("exhigh")) }
 
     LaunchedEffect(Unit) {
+        WearAccountStore.ensureObserving()
         try {
             WearContainer.settingsRepo.audioQualityFlow.collect { key ->
                 qualityLabel = qualityLabelForKey(key)
@@ -59,6 +63,13 @@ fun SettingsScreen(
         } catch (e: Throwable) {
             NPLogger.w("WearSettings", "读取音质偏好失败，使用默认档位显示", e)
         }
+    }
+
+    val accountSummary = buildList {
+        if (accountState.neteaseLoggedIn) add("网易云")
+        if (accountState.biliLoggedIn) add("B站")
+    }.let { logged ->
+        if (logged.isEmpty()) "未登录 · 点击扫码" else "已登录：${logged.joinToString(" / ")}"
     }
 
     AppScaffold {
@@ -77,6 +88,14 @@ fun SettingsScreen(
             ) {
                 item(key = "header") {
                     ListHeader { Text("设置") }
+                }
+                item(key = "accounts") {
+                    WearMenuCard(
+                        title = "账号与云端歌单",
+                        subtitle = accountSummary,
+                        onClick = onOpenAccounts,
+                        modifier = Modifier.testTag("settings_accounts")
+                    )
                 }
                 item(key = "quality") {
                     WearMenuCard(

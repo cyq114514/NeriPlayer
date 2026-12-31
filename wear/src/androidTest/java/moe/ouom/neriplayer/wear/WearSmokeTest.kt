@@ -119,6 +119,14 @@ class WearSmokeTest {
         settle(500L)
         captureScreenshot("02-settings")
 
+        clickTag("settings_accounts")
+        waitForTag("wear_accounts")
+        composeRule.onNodeWithTag("wear_accounts").assertIsDisplayed()
+        settle(500L)
+        captureScreenshot("12-accounts")
+        pressBack()
+        waitForTag("wear_settings")
+
         clickTag("settings_quality")
         waitForTag("wear_quality")
         settle(500L)
@@ -190,7 +198,7 @@ class WearSmokeTest {
     }
 
     @Test
-    fun playlistsScreenOpens() {
+    fun playlistsAndHistoryScreensOpen() {
         waitForTag("wear_home")
         waitForPlayerInitialized()
         settle(600L)
@@ -199,5 +207,13 @@ class WearSmokeTest {
         composeRule.onNodeWithTag("wear_playlists").assertIsDisplayed()
         settle(500L)
         captureScreenshot("11-playlists")
+        pressBack()
+        waitForTag("wear_home")
+
+        clickTag("home_history")
+        waitForTag("wear_history")
+        composeRule.onNodeWithTag("wear_history").assertIsDisplayed()
+        settle(500L)
+        captureScreenshot("13-history")
     }
 }
