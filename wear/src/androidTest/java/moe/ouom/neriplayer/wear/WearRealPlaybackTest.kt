@@ -70,9 +70,42 @@ class WearRealPlaybackTest {
         return exists(tag)
     }
 
+    /** 节点中心是否落在安全可视区内：圆屏边缘/列表端部节点的中心可能已出屏，直接点击会落空。 */
+    private fun nodeCenterInside(tag: String): Boolean {
+        return runCatching {
+            val rootBounds = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
+            val bounds = composeRule.onAllNodesWithTag(tag).fetchSemanticsNode(0).boundsInRoot
+            val centerX = (bounds.left + bounds.right) / 2f
+            val centerY = (bounds.top + bounds.bottom) / 2f
+            val marginX = rootBounds.width * 0.06f
+            val marginY = rootBounds.height * 0.10f
+            centerX > rootBounds.left + marginX &&
+                centerX < rootBounds.right - marginX &&
+                centerY > rootBounds.top + marginY &&
+                centerY < rootBounds.bottom - marginY
+        }.getOrDefault(false)
+    }
+
     private fun clickTag(tag: String) {
         if (!ensureVisible(tag)) {
             throw AssertionError("找不到可点击节点: $tag")
+        }
+        repeat(8) {
+            if (nodeCenterInside(tag)) break
+            runCatching {
+                composeRule.onRoot().performTouchInput {
+                    val distance = height * 0.20f
+                    swipe(
+                        start = Offset(center.x, center.y + distance),
+                        end = Offset(center.x, center.y - distance),
+                        durationMillis = 500L
+                    )
+                }
+            }
+            composeRule.waitForIdle()
+            if (!exists(tag)) {
+                ensureVisible(tag)
+            }
         }
         composeRule.onNodeWithTag(tag).performClick()
         settle(200L)
@@ -95,7 +128,8 @@ class WearRealPlaybackTest {
         Log.i(TAG, "keyword input done")
         clickTag("search_submit")
 
-        composeRule.waitUntil(120_000L) { exists("search_result_0") }
+        // 搜索结果可能位于首屏之外：等待期间同步滚动，确保条目进入组合并可点击
+        composeRule.waitUntil(120_000L) { ensureVisible("search_result_0") }
         settle(400L)
         Log.i(TAG, "search result ready")
         clickTag("search_result_0")
