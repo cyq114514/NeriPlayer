@@ -88,9 +88,14 @@ def main() -> int:
     adb("shell", "settings", "put", "global", "stay_on_while_plugged_in", "7", capture=False, timeout=60)
     adb("shell", "settings", "put", "global", "device_provisioned", "1", capture=False, timeout=60)
     adb("shell", "settings", "put", "secure", "user_setup_complete", "1", capture=False, timeout=60)
-    # 不把模拟器设为“充电中”：Wear OS 充电时会弹出系统 ChargingActivity 盖住应用，
-    # 使被覆盖期间所有 UI 等待超时；改用大屏超时 + 周期性唤醒保持屏幕常亮
+    # 模拟器默认即“AC 供电/充电中”，Wear OS 会弹出系统 ChargingActivity 盖住应用，
+    # 使被覆盖期间所有 UI 等待超时（battery reset 会恢复这一默认值）。
+    # 显式拔掉电源并保持满电；屏幕常亮由 screen_off_timeout 上限 + 周期性唤醒负责。
     adb("shell", "dumpsys", "battery", "reset", capture=False, timeout=60)
+    adb("shell", "dumpsys", "battery", "set", "ac", "0", capture=False, timeout=60)
+    adb("shell", "dumpsys", "battery", "set", "usb", "0", capture=False, timeout=60)
+    adb("shell", "dumpsys", "battery", "set", "wireless", "0", capture=False, timeout=60)
+    adb("shell", "dumpsys", "battery", "set", "status", "3", capture=False, timeout=60)
     adb("shell", "dumpsys", "battery", "set", "level", "100", capture=False, timeout=60)
     adb("shell", "settings", "put", "system", "screen_off_timeout", "2147483647", capture=False, timeout=60)
     adb("shell", "input", "keyevent", "224", capture=False, timeout=60)
