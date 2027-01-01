@@ -26,6 +26,7 @@ import moe.ouom.neriplayer.wear.ui.WearRoutes
  * Wear OS 快捷播放磁贴：
  * 展示当前播放状态，支持在磁贴内一键播放/暂停，或直接跳转播放页与搜索页。
  */
+@ProtoLayoutExperimental
 class NeriWearTileService : TileService() {
 
     override fun onTileRequest(
@@ -205,7 +206,6 @@ class NeriWearTileService : TileService() {
             .build()
     }
 
-    @ProtoLayoutExperimental
     private fun pillButton(
         label: String,
         bgColor: Int,
