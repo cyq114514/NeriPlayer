@@ -84,16 +84,15 @@ class WearSmokeTest {
     /** 节点中心是否落在安全可视区内：圆屏边缘/列表端部节点的中心可能已出屏，直接点击会落空。 */
     private fun nodeCenterInside(tag: String): Boolean {
         return runCatching {
-            val rootBounds = composeRule.onRoot().fetchSemanticsNodes().first().boundsInRoot
+            val metrics = InstrumentationRegistry.getInstrumentation()
+                .targetContext.resources.displayMetrics
             val bounds = composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().first().boundsInRoot
             val centerX = (bounds.left + bounds.right) / 2f
             val centerY = (bounds.top + bounds.bottom) / 2f
-            val marginX = rootBounds.width * 0.06f
-            val marginY = rootBounds.height * 0.10f
-            centerX > rootBounds.left + marginX &&
-                centerX < rootBounds.right - marginX &&
-                centerY > rootBounds.top + marginY &&
-                centerY < rootBounds.bottom - marginY
+            val marginX = metrics.widthPixels * 0.06f
+            val marginY = metrics.heightPixels * 0.10f
+            centerX > marginX && centerX < metrics.widthPixels - marginX &&
+                centerY > marginY && centerY < metrics.heightPixels - marginY
         }.getOrDefault(false)
     }
 
