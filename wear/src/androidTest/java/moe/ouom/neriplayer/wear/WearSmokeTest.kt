@@ -44,12 +44,14 @@ class WearSmokeTest {
         composeRule.waitForIdle()
     }
 
-    private fun waitForPlayerInitialized(timeoutMs: Long = 30_000L) {
+    private fun waitForPlayerInitialized(timeoutMs: Long = 90_000L) {
         composeRule.waitUntil(timeoutMs) { PlayerManager.isPlayerInitialized() }
     }
 
-    private fun waitForTag(tag: String, timeoutMs: Long = 20_000L) {
-        composeRule.waitUntil(timeoutMs) { exists(tag) }
+    private fun waitForTag(tag: String, timeoutMs: Long = 60_000L) {
+        // CI 模拟器为 SwiftShader 软渲染，手表镜像上单帧可达数秒，20 秒常不够冷启动/导航
+        runCatching { composeRule.waitUntil(timeoutMs) { exists(tag) } }
+            .onFailure { error -> throw AssertionError("等待节点超时: $tag", error) }
         settle(300L)
     }
 

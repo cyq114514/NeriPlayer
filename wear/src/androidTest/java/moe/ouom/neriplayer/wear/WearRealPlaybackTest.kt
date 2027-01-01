@@ -80,12 +80,12 @@ class WearRealPlaybackTest {
 
     @Test
     fun bilibiliSearchAndPlayFirstResult() {
-        waitForTag("wear_home", 20_000L)
+        waitForTag("wear_home", 60_000L)
         composeRule.waitUntil(60_000L) { PlayerManager.isPlayerInitialized() }
         Log.i(TAG, "player initialized")
 
         clickTag("home_search")
-        waitForTag("wear_search", 15_000L)
+        waitForTag("wear_search", 30_000L)
 
         if (!ensureVisible("search_input")) {
             throw AssertionError("找不到搜索输入框")

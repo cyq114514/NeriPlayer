@@ -207,7 +207,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 900
           pre-emulator-launch-script: python3 -B .github/scripts/wear_avd_config.py --lane ${{ matrix.lane }} --avd-name wear
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -dns-server 8.8.8.8
           script: >-
             python3 -B .github/scripts/wear_emulator_smoke.py
             --lane ${{ matrix.lane }}
@@ -265,7 +265,7 @@ jobs:
           avd-name: wear
           disable-animations: true
           emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -dns-server 8.8.8.8
           script: >-
             python3 -B .github/scripts/wear_emulator_smoke.py
             --lane real-playback
@@ -322,7 +322,7 @@ jobs:
           avd-name: wear
           disable-animations: true
           emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -dns-server 8.8.8.8
           script: >-
             python3 -B .github/scripts/wear_release_smoke.py
             --apk wear-artifacts/release/wear-release.apk
