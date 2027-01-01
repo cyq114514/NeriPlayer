@@ -205,7 +205,7 @@ class NeriWearTileService : TileService() {
             .build()
     }
 
-    @OptIn(ProtoLayoutExperimental::class)
+    @ProtoLayoutExperimental
     private fun pillButton(
         label: String,
         bgColor: Int,
