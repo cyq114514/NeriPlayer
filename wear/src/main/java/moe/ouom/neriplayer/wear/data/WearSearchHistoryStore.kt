@@ -40,7 +40,7 @@ internal object WearSearchHistoryLogic {
         if (raw.isNullOrBlank() || limit <= 0) return emptyList()
         return runCatching {
             val array = JSONArray(raw)
-            buildList {
+            buildList<String> {
                 for (index in 0 until array.length()) {
                     val value = array.optString(index, "").trim()
                     if (value.isNotEmpty() && none { it.equals(value, ignoreCase = true) }) {
