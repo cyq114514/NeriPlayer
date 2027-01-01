@@ -146,7 +146,7 @@ def main() -> int:
         ["adb", *instrument_cmd],
         text=True,
         capture_output=True,
-        timeout=1200,
+        timeout=2400,
     )
     instrument_output = (result.stdout or "") + ("\n" + result.stderr if result.stderr else "")
     print(instrument_output, flush=True)

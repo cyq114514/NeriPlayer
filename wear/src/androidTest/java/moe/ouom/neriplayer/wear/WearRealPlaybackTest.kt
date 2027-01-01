@@ -80,12 +80,12 @@ class WearRealPlaybackTest {
 
     @Test
     fun bilibiliSearchAndPlayFirstResult() {
-        waitForTag("wear_home", 60_000L)
-        composeRule.waitUntil(60_000L) { PlayerManager.isPlayerInitialized() }
+        waitForTag("wear_home", 120_000L)
+        composeRule.waitUntil(90_000L) { PlayerManager.isPlayerInitialized() }
         Log.i(TAG, "player initialized")
 
         clickTag("home_search")
-        waitForTag("wear_search", 30_000L)
+        waitForTag("wear_search", 60_000L)
 
         if (!ensureVisible("search_input")) {
             throw AssertionError("找不到搜索输入框")
@@ -95,17 +95,17 @@ class WearRealPlaybackTest {
         Log.i(TAG, "keyword input done")
         clickTag("search_submit")
 
-        composeRule.waitUntil(60_000L) { exists("search_result_0") }
+        composeRule.waitUntil(120_000L) { exists("search_result_0") }
         settle(400L)
         Log.i(TAG, "search result ready")
         clickTag("search_result_0")
 
-        composeRule.waitUntil(60_000L) { PlayerManager.currentSongFlow.value != null }
+        composeRule.waitUntil(120_000L) { PlayerManager.currentSongFlow.value != null }
         settle(200L)
         val song = PlayerManager.currentSongFlow.value
         Log.i(TAG, "currentSong=${song?.name} singer=${song?.artist} channel=${song?.channelId}")
 
-        composeRule.waitUntil(90_000L) {
+        composeRule.waitUntil(150_000L) {
             PlayerManager.isPlayingFlow.value || PlayerManager.playbackPositionFlow.value > 0L
         }
         Thread.sleep(1_500L)

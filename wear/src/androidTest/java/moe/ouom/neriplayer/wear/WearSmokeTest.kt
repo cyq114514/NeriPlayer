@@ -48,8 +48,9 @@ class WearSmokeTest {
         composeRule.waitUntil(timeoutMs) { PlayerManager.isPlayerInitialized() }
     }
 
-    private fun waitForTag(tag: String, timeoutMs: Long = 60_000L) {
-        // CI 模拟器为 SwiftShader 软渲染，手表镜像上单帧可达数秒，20 秒常不够冷启动/导航
+    private fun waitForTag(tag: String, timeoutMs: Long = 150_000L) {
+        // CI 模拟器为 SwiftShader 软渲染，手表镜像上单帧可达数秒甚至数十秒，
+        // 需要远大于真机的等待上限；超时消息带上 tag 便于定位卡住的页面
         runCatching { composeRule.waitUntil(timeoutMs) { exists(tag) } }
             .onFailure { error -> throw AssertionError("等待节点超时: $tag", error) }
         settle(300L)
