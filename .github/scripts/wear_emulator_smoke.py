@@ -4,6 +4,7 @@ import argparse
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -36,6 +37,19 @@ def wait_for_boot(timeout: int = 420) -> None:
             return
         time.sleep(3)
     raise RuntimeError("emulator did not finish booting in time")
+
+
+def spawn_screen_keeper() -> tuple[threading.Thread, threading.Event]:
+    """instrumentation 期间每 20 秒唤醒一次屏幕，避免 Wear 进入息屏/环境模式。"""
+    stop_event = threading.Event()
+
+    def keep_awake() -> None:
+        while not stop_event.wait(20):
+            adb("shell", "input", "keyevent", "224", capture=False, timeout=60)
+
+    thread = threading.Thread(target=keep_awake, daemon=True)
+    thread.start()
+    return thread, stop_event
 
 
 def pull_screenshots(output_dir: Path) -> None:
@@ -74,10 +88,11 @@ def main() -> int:
     adb("shell", "settings", "put", "global", "stay_on_while_plugged_in", "7", capture=False, timeout=60)
     adb("shell", "settings", "put", "global", "device_provisioned", "1", capture=False, timeout=60)
     adb("shell", "settings", "put", "secure", "user_setup_complete", "1", capture=False, timeout=60)
-    adb("shell", "dumpsys", "battery", "set", "ac", "1", capture=False, timeout=60)
-    adb("shell", "dumpsys", "battery", "set", "status", "2", capture=False, timeout=60)
+    # 不把模拟器设为“充电中”：Wear OS 充电时会弹出系统 ChargingActivity 盖住应用，
+    # 使被覆盖期间所有 UI 等待超时；改用大屏超时 + 周期性唤醒保持屏幕常亮
+    adb("shell", "dumpsys", "battery", "reset", capture=False, timeout=60)
     adb("shell", "dumpsys", "battery", "set", "level", "100", capture=False, timeout=60)
-    adb("shell", "svc", "power", "stayon", "true", capture=False, timeout=60)
+    adb("shell", "settings", "put", "system", "screen_off_timeout", "2147483647", capture=False, timeout=60)
     adb("shell", "input", "keyevent", "224", capture=False, timeout=60)
     adb("shell", "wm", "dismiss-keyguard", capture=False, timeout=60)
     adb("shell", "input", "keyevent", "82", capture=False, timeout=60)
@@ -114,6 +129,7 @@ def main() -> int:
         print(f"adb home screenshot skipped: {error}", flush=True)
 
     adb("logcat", "-c", capture=False, timeout=60)
+    keeper_thread, keeper_stop = spawn_screen_keeper()
 
     instrument_cmd = [
         "shell", "am", "instrument", "-w",
@@ -150,6 +166,8 @@ def main() -> int:
     (output_dir / "logcat-errors.txt").write_text(crash.stdout, encoding="utf-8")
 
     pull_screenshots(output_dir)
+    keeper_stop.set()
+    keeper_thread.join(timeout=5)
     adb("shell", "dumpsys", "package", APP_PACKAGE, capture=False, timeout=60)
 
     failed = (
