@@ -84,8 +84,8 @@ class WearSmokeTest {
     /** 节点中心是否落在安全可视区内：圆屏边缘/列表端部节点的中心可能已出屏，直接点击会落空。 */
     private fun nodeCenterInside(tag: String): Boolean {
         return runCatching {
-            val rootBounds = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
-            val bounds = composeRule.onAllNodesWithTag(tag).fetchSemanticsNode(0).boundsInRoot
+            val rootBounds = composeRule.onRoot().fetchSemanticsNodes().first().boundsInRoot
+            val bounds = composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().first().boundsInRoot
             val centerX = (bounds.left + bounds.right) / 2f
             val centerY = (bounds.top + bounds.bottom) / 2f
             val marginX = rootBounds.width * 0.06f
@@ -102,8 +102,8 @@ class WearSmokeTest {
             throw AssertionError("找不到可点击节点: $tag")
         }
         // 把节点中心挪进可视区中央后再点击，避免圆屏边缘节点点击落空导致导航未发生
-        repeat(8) {
-            if (nodeCenterInside(tag)) break
+        var attempts = 0
+        while (attempts < 8 && !nodeCenterInside(tag)) {
             runCatching {
                 composeRule.onRoot().performTouchInput {
                     val distance = height * 0.20f
@@ -118,6 +118,7 @@ class WearSmokeTest {
             if (!exists(tag)) {
                 ensureVisible(tag)
             }
+            attempts++
         }
         composeRule.onNodeWithTag(tag).performClick()
         settle(200L)
